@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>Controle de Estoque Ágape</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+:root{
+  --azul:#2d6cdf;
+  --azul-escuro:#1e4fad;
+  --cinza:#f2f4f8;
+}
+
+*{box-sizing:border-box}
+
+body{
+  margin:0;
+  font-family:Arial, Helvetica, sans-serif;
+  background:var(--cinza);
+}
+
+header{
+  background:var(--azul);
+  color:#fff;
+  padding:16px;
+  text-align:center;
+  font-size:20px;
+  font-weight:bold;
+}
+
+.container{
+  max-width:1100px;
+  margin:auto;
+  padding:12px;
+}
+
+section{
+  background:#fff;
+  border-radius:10px;
+  padding:16px;
+  margin-bottom:16px;
+  box-shadow:0 2px 6px rgba(0,0,0,.08);
+}
+
+h3{
+  margin-top:0;
+  color:var(--azul-escuro);
+}
+
+/* ===== INPUTS ===== */
+input,button{
+  padding:10px;
+  font-size:15px;
+}
+
+input{
+  width:100%;
+}
+
+button{
+  background:var(--azul);
+  color:#fff;
+  border:none;
+  border-radius:6px;
+  cursor:pointer;
+}
+
+button:hover{background:var(--azul-escuro)}
+
+.btn-remove{
+  background:#d9534f;
+}
+
+/* ===== GRID ENTRADA ===== */
+.item-wrapper{
+  position:relative;
+  margin-bottom:8px;
+}
+
+.grid{
+  display:grid;
+  grid-template-columns:
+    2fr 1fr 1fr 1fr 2fr 1fr auto;
+  gap:6px;
+}
+
+@media(max-width:768px){
+  .grid{
+    grid-template-columns:1fr 1fr;
+  }
+  .grid input,
+  .grid button{
+    grid-column:span 1;
+  }
+}
+
+/* ===== SUGESTÕES ===== */
+.sugestoes{
+  position:absolute;
+  top:100%;
+  left:0;
+  right:0;
+  background:#fff;
+  border:1px solid #ccc;
+  z-index:50;
+  max-height:160px;
+  overflow:auto;
+  display:none;
+}
+
+.sugestoes div{
+  padding:8px;
+  cursor:pointer;
+}
+
+.sugestoes div:hover{
+  background:#eee;
+}
+
+/* ===== FLEX ===== */
+.flex{
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+}
+
+/* ===== TABELAS ===== */
+table{
+  width:100%;
+  border-collapse:collapse;
+  font-size:14px;
+}
+
+th,td{
+  border:1px solid #ccc;
+  padding:6px;
+}
+
+th{
+  background:var(--azul);
+  color:#fff;
+}
+
+.alerta{
+  color:#b30000;
+  font-weight:bold;
+}
+</style>
+</head>
+
+<body>
+
+<header>Controle de Estoque Ágape</header>
+
+<div class="container">
+
+<section>
+<h3>Entrada</h3>
+
+<div id="itens"></div>
+
+<button onclick="addItem()">Adicionar Insumo</button><br><br>
+
+<input type="file" id="comprovante">
+<br><br>
+<button onclick="salvarEntrada()">Salvar Entrada</button>
+</section>
+
+<section>
+<h3>Saída</h3>
+
+<div class="flex">
+  <div style="position:relative;flex:1">
+    <input id="sInsumo" placeholder="Digite o insumo" onfocus="mostrarSugSaida()" oninput="buscarInsumos()">
+    <div id="sugSaida" class="sugestoes"></div>
+  </div>
+  <input id="sQtd" type="number" placeholder="Quantidade" style="max-width:140px">
+  <button onclick="salvarSaida()">Registrar</button>
+</div>
+</section>
+
+<section>
+<h3>Estoque</h3>
+<button onclick="verEstoque()">Ver Estoque</button>
+</section>
+
+<section>
+<h3>Itens abaixo do estoque mínimo</h3>
+<table id="tblCompras"></table>
+</section>
+
+</div>
+
+<div id="modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:1000">
+  <div style="background:#fff;max-width:900px;margin:5% auto;padding:20px;border-radius:10px;max-height:80vh;overflow:auto">
+    <span onclick="modal.style.display='none'" style="float:right;cursor:pointer;font-weight:bold">✖</span>
+    <h3>Estoque Atual</h3>
+    <table id="tblEstoque"></table>
+  </div>
+</div>
+
+<script>
+const URL='https://script.google.com/macros/s/AKfycby4bkP5jp5JQ4fhzleNipuasb2XTr25rnHfojvg9BmdaRcpinl-lN_gNq7rkNonlWRgQg/exec';
+
+let cacheEstoque=null;
+let insumoSelecionado=null;
+
+/* ===== ESTOQUE ===== */
+function carregarEstoque(cb){
+  if(cacheEstoque){cb(cacheEstoque);return;}
+  fetch(URL,{method:'POST',body:JSON.stringify({acao:'estoque'})})
+    .then(r=>r.json())
+    .then(d=>{cacheEstoque=d;cb(d);});
+}
+
+function invalidarCache(){
+  cacheEstoque=null;
+}
+
+/* ===== ENTRADA ===== */
+function addItem(){
+  const wrap=document.createElement('div');
+  wrap.className='item-wrapper';
+
+  wrap.innerHTML=`
+    <div class="grid">
+      <input placeholder="Insumo" onfocus="sugerirEntrada(this)" oninput="sugerirEntrada(this)">
+      <input type="number" placeholder="Qtd">
+      <input placeholder="Un">
+      <input type="number" placeholder="Valor">
+      <input placeholder="Local">
+      <input type="number" placeholder="Min">
+      <button class="btn-remove" onclick="this.closest('.item-wrapper').remove()">✖</button>
+    </div>
+    <div class="sugestoes"></div>
+  `;
+  itens.appendChild(wrap);
+}
+
+function sugerirEntrada(input){
+  const box=input.parentNode.nextElementSibling;
+  box.style.display='block';
+  box.innerHTML='';
+
+  carregarEstoque(d=>{
+    Object.keys(d).forEach(k=>{
+      if(k.toLowerCase().includes(input.value.toLowerCase())){
+        const div=document.createElement('div');
+        div.textContent=k;
+        div.onclick=()=>{
+          input.value=k;
+          box.style.display='none';
+        };
+        box.appendChild(div);
+      }
+    });
+  });
+}
+
+function salvarEntrada(){
+  const dados=[...document.querySelectorAll('.grid')].map(l=>{
+    const i=l.querySelectorAll('input');
+    return{
+      insumo:i[0].value,
+      quantidade:+i[1].value,
+      unidade:i[2].value,
+      valorUnitario:+i[3].value,
+      localCompra:i[4].value,
+      estoqueMinimo:+i[5].value
+    };
+  });
+
+  const f=comprovante.files[0];
+  if(!f){alert('Comprovante obrigatório');return;}
+
+  const r=new FileReader();
+  r.onload=()=>{
+    fetch(URL,{
+      method:'POST',
+      body:JSON.stringify({acao:'entrada',itens:dados,comprovante:{nome:f.name,base64:r.result.split(',')[1]}})
+    }).then(()=>{
+      alert('Entrada registrada');
+      itens.innerHTML='';
+      comprovante.value='';
+      invalidarCache();
+      atualizarAlertas();
+    });
+  };
+  r.readAsDataURL(f);
+}
+
+/* ===== SAÍDA ===== */
+function mostrarSugSaida(){
+  document.getElementById('sugSaida').style.display='block';
+}
+
+function buscarInsumos(){
+  const box = sugSaida;
+  box.innerHTML = '';
+  box.style.display = 'block';
+
+  carregarEstoque(d=>{
+    Object.keys(d).forEach(k=>{
+      if(
+        k.toLowerCase().includes(sInsumo.value.toLowerCase()) &&
+        d[k].qtd > 0
+      ){
+        const div = document.createElement('div');
+        div.textContent = k; // ← ajuste aplicado aqui
+        div.onclick = ()=>{
+          sInsumo.value = k;
+          insumoSelecionado = k;
+          box.style.display = 'none';
+        };
+        box.appendChild(div);
+      }
+    });
+  });
+}
+
+
+function salvarSaida(){
+  if(!insumoSelecionado){alert('Selecione um insumo');return;}
+
+  fetch(URL,{
+    method:'POST',
+    body:JSON.stringify({acao:'saida',insumo:insumoSelecionado,quantidade:+sQtd.value})
+  }).then(()=>{
+    alert('Saída registrada');
+    sInsumo.value='';
+    sQtd.value='';
+    insumoSelecionado=null;
+    invalidarCache();
+    atualizarAlertas();
+  });
+}
+
+/* ===== ESTOQUE / ALERTAS ===== */
+function verEstoque(){
+  carregarEstoque(d=>{
+    tblEstoque.innerHTML='<tr><th>Insumo</th><th>Qtd</th><th></th></tr>';
+    Object.keys(d).forEach(k=>{
+      tblEstoque.innerHTML+=`
+        <tr>
+          <td>${k}</td>
+          <td>${d[k].qtd}</td>
+          <td class="alerta">${d[k].qtd<=d[k].minimo?'⚠':''}</td>
+        </tr>`;
+    });
+    modal.style.display='block';
+  });
+}
+
+function atualizarAlertas(){
+  carregarEstoque(d=>{
+    tblCompras.innerHTML='<tr><th>Insumo</th><th>Qtd</th><th>Mínimo</th></tr>';
+    Object.keys(d).forEach(k=>{
+      if(d[k].qtd<=d[k].minimo){
+        tblCompras.innerHTML+=`
+          <tr>
+            <td>${k}</td>
+            <td class="alerta">${d[k].qtd}</td>
+            <td>${d[k].minimo}</td>
+          </tr>`;
+      }
+    });
+  });
+}
+
+/* FECHAR SUGESTÕES AO CLICAR FORA */
+document.addEventListener('click',e=>{
+  document.querySelectorAll('.sugestoes').forEach(b=>{
+    if(!b.parentNode.contains(e.target)) b.style.display='none';
+  });
+});
+
+atualizarAlertas();
+</script>
+
+</body>
+</html>
